@@ -36,3 +36,30 @@ with Connection("sakura-simplemq://:{}@".format("YOUR_SIMPLEMQ_API_KEY")) as con
         while True:
             conn.drain_events(timeout=2)
 ```
+
+### 複数のキューを使う
+
+SimpleMQ は API キーがキューごとに発行されます。URL の API キーは既定のキーとして使われ、
+ほかのキューのキーは `transport_options` の `queue_api_keys` にキュー名ごとに書きます。
+書いていないキューは既定のキーを使います (0.2.0 までと同じ動き)。
+
+```python
+conn = Connection(
+    "sakura-simplemq://:{}@".format("DEFAULT_QUEUE_API_KEY"),
+    transport_options={
+        "queue_api_keys": {
+            "another-queue": "ANOTHER_QUEUE_API_KEY",
+        },
+    },
+)
+```
+
+Celery では `broker_transport_options` に同じ内容を設定します。
+
+```python
+app.conf.broker_transport_options = {
+    "queue_api_keys": {
+        "another-queue": "ANOTHER_QUEUE_API_KEY",
+    },
+}
+```
