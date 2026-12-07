@@ -33,18 +33,32 @@ class Channel(virtual.Channel):
     def api_key(self):
         return self.connection.client.password or self.transport_options.get("api_key")
 
+    @cached_property
+    def queue_api_keys(self):
+        """Per-queue API keys (``transport_options["queue_api_keys"]``).
+
+        SimpleMQ issues an API key per queue. Queues not listed here use
+        the default key (the password in the broker URL, or ``api_key``).
+        """
+        return dict(self.transport_options.get("queue_api_keys") or {})
+
+    def _get_api_key(self, queue=None):
+        if queue is not None and self.queue_api_keys.get(queue):
+            return self.queue_api_keys[queue]
+        return self.api_key
+
     def _get_queue_url(self, queue):
         return "https://{}/v1/queues/{}".format(self.api_host, queue)
 
-    def _get_headers(self):
+    def _get_headers(self, queue=None):
         return {
-            "Authorization": "Bearer {}".format(self.api_key),
+            "Authorization": "Bearer {}".format(self._get_api_key(queue)),
         }
 
     def _get(self, queue, timeout=None):
         """Get next message from `queue`."""
         url = self._get_queue_url(queue) + "/messages"
-        response = requests.get(url, headers=self._get_headers())
+        response = requests.get(url, headers=self._get_headers(queue))
         response.raise_for_status()
         payload = response.json()
         if not payload["messages"]:
@@ -64,7 +78,7 @@ class Channel(virtual.Channel):
         content = base64.b64encode(dumps(message).encode()).decode()
         payload = {"content": content}
         url = self._get_queue_url(queue) + "/messages"
-        response = requests.post(url, headers=self._get_headers(), json=payload)
+        response = requests.post(url, headers=self._get_headers(queue), json=payload)
         response.raise_for_status()
 
     def _purge(self, queue):
@@ -82,7 +96,7 @@ class Channel(virtual.Channel):
             return
 
         url = self._get_queue_url(info["queue"]) + "/messages/{}".format(delivery_tag)
-        response = requests.delete(url, headers=self._get_headers())
+        response = requests.delete(url, headers=self._get_headers(info["queue"]))
         try:
             response.raise_for_status()
         except requests.exceptions.HTTPError as exception:
@@ -104,6 +118,10 @@ class Transport(virtual.Transport):
             transport_options={
                 'api_key': 'your-api-key',
                 'zone': 'is1a',
+                # optional: API keys for other queues (SimpleMQ issues one per queue)
+                'queue_api_keys': {
+                    'another-queue': 'another-api-key',
+                },
             }
         )
 
